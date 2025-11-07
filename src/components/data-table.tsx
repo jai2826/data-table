@@ -11,20 +11,12 @@ import { ProgressSpinner } from "primereact/progressspinner";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "../lib/cn";
 import "../stylesheets/DataTable.css";
-import {
-  addUniqueObjects,
-  CompareJumbledArrays,
-  findObjectDifferenceById,
-  hasById,
-  removeUniqueObjects,
-} from "../lib/utils";
 
 interface IdentifiableObject {
   id: string | number;
-  [key: string]: any; // Allows other properties
+  [key: string]: any;
 }
 
-let globalSelectedData = new Set<IdentifiableObject>();
 const MyDataTable = () => {
   const op = useRef<any>(null);
   const [data, setData] = useState<IdentifiableObject[]>([]);
@@ -32,25 +24,33 @@ const MyDataTable = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize] = useState(12);
   const [isLoading, setIsLoading] = useState(false);
-  // To Track the selected rows on the current page
-  const [selectedRows, setSelectedRows] = useState<IdentifiableObject[]>([]);
-  // This is for multiselect checkbox
-  const [checked, setChecked] = useState(false);
-  // This is for handle the state number of row to be selected on input
-  const [rowValue, setRowValue] = useState<number>();
-  // This is for the global limit on the number of selected rows
-  const [globalSelectLimit, setGlobalSelectLimit] = useState<number>(0);
+  const [rowValue, setRowValue] = useState<number>(); // For the input
 
+  // --- STATE LOGIC ---
+  // 1. The Bulk Limit for storing how many rows are globally selected
+  const [bulkSelectLimit, setBulkSelectLimit] = useState(0);
+  // 2. The Exception Lists
+  //   - manualAdditions: IDs manually added beyond the bulk limit
+  const [manualAdditions, setManualAdditions] = useState(
+    new Set<string | number>()
+  );
+  //  - manualRemovals: IDs manually removed within the bulk limit
+  const [manualRemovals, setManualRemovals] = useState(
+    new Set<string | number>()
+  );
+
+  // --- Storing local state for teh page ---
+  const [selectedRows, setSelectedRows] = useState<IdentifiableObject[]>([]);
+  const [checked, setChecked] = useState(false);
+
+  // --- DATA FETCHING ---
   const fetchData = useCallback(async () => {
     setIsLoading(true);
     try {
       const response = await axios.get(
         `https://api.artic.edu/api/v1/artworks`,
         {
-          params: {
-            page: currentPage,
-            limit: pageSize,
-          },
+          params: { page: currentPage, limit: pageSize },
         }
       );
       setPaginationData(response.data.pagination);
@@ -61,38 +61,161 @@ const MyDataTable = () => {
       setIsLoading(false);
     }
   }, [currentPage, pageSize]);
+
   useEffect(() => {
     fetchData();
   }, [fetchData]);
 
+  // --- PAGINATION ---
   const onPageChange = (event: any) => {
     setCurrentPage(event.page + 1);
   };
-
   const customTemplate = {
     layout: "CustomReport PrevPageLink PageLinks NextPageLink",
     PrevPageLink: (options: any) => NavButton(options, "Previous"),
     NextPageLink: (options: any) => NavButton(options, "Next"),
   };
 
-  const onHandleClick = () => {
-    if (!checked) {
-      setChecked(true);
-      // setGlobalSelectLimit((prev) => prev + 12);
-      setSelectedRows(data);
-      addUniqueObjects(globalSelectedData, data);
-    } else {
-      setChecked(false);
-      removeUniqueObjects(globalSelectedData, selectedRows);
-      setSelectedRows([]);
-      // setGlobalSelectLimit((prev) => prev - 12);
-    }
-  };
-
-  const onHandleSelect = () => {
+  // --- Select N number of rows ---
+  // This is a "hard reset" that sets the new bulk rule.
+  const onHandleSelect = useCallback(() => {
     op.current?.hide();
-  };
-  const MultiSelectHeader = () => {
+    const newLimit = rowValue || 0;
+
+    setBulkSelectLimit(newLimit);
+
+    // Remove all previous exceptions
+    setManualAdditions(new Set());
+    setManualRemovals(new Set());
+  }, [op, rowValue]);
+  // --- useEffect for Page Sync ---
+  useEffect(() => {
+    const newSelectedOnPage: IdentifiableObject[] = [];
+
+    data.forEach((item, index) => {
+      // Check exceptions
+      if (manualAdditions.has(item.id)) {
+        newSelectedOnPage.push(item);
+        return;
+      }
+      if (manualRemovals.has(item.id)) {
+        return;
+      }
+
+      // Not check the bulk limit
+      const globalIndex = (currentPage - 1) * pageSize + index;
+      if (globalIndex < bulkSelectLimit) {
+        newSelectedOnPage.push(item); // Covered by the bulk rule
+      }
+    });
+
+    // Sync the local state
+    setSelectedRows(newSelectedOnPage);
+    setChecked(data.length > 0 && newSelectedOnPage.length === data.length);
+  }, [currentPage, data, bulkSelectLimit, manualAdditions, manualRemovals]);
+
+  // --- Header Checkbox Click ---
+  const onHandleClick = useCallback(() => {
+    const newAdditions = new Set(manualAdditions);
+    const newRemovals = new Set(manualRemovals);
+    const actionIsToCheck = !checked;
+
+    data.forEach((item, index) => {
+      const globalIndex = (currentPage - 1) * pageSize + index;
+      const isCoveredByBulk = globalIndex < bulkSelectLimit;
+
+      if (actionIsToCheck) {
+        // Remove from removal list or add to addition list according to bulk rule
+        if (isCoveredByBulk) {
+          newRemovals.delete(item.id);
+        } else {
+          newAdditions.add(item.id);
+        }
+      } else {
+        // Add to removal list or remove from addition list according to bulk rule
+        if (isCoveredByBulk) {
+          newRemovals.add(item.id);
+        } else {
+          newAdditions.delete(item.id);
+        }
+      }
+    });
+
+    // Set the new exception states
+    setManualAdditions(newAdditions);
+    setManualRemovals(newRemovals);
+
+    // Update local states
+    setChecked(actionIsToCheck);
+    setSelectedRows(actionIsToCheck ? data : []);
+  }, [
+    checked,
+    data,
+    currentPage,
+    pageSize,
+    bulkSelectLimit,
+    manualAdditions,
+    manualRemovals,
+  ]);
+
+  // --- This Manages Single Row Checkbox Click ---
+  const onSelectionChange = useCallback(
+    (e: any) => {
+      // The new selection on this page
+      const newSelectedOnPage = e.value as IdentifiableObject[];
+      const newSelectedOnPageIds = new Set(
+        newSelectedOnPage.map((row) => row.id)
+      );
+
+      // Create new copies of the exception sets
+      const newAdditions = new Set(manualAdditions);
+      const newRemovals = new Set(manualRemovals);
+
+      // Process each item on this page
+      data.forEach((item, index) => {
+        const globalIndex = (currentPage - 1) * pageSize + index;
+        const isCoveredByBulk = globalIndex < bulkSelectLimit;
+
+        // Is this item is selected or not now
+        const isNowSelected = newSelectedOnPageIds.has(item.id);
+
+        // Update exception lists accordingly
+        if (isCoveredByBulk) {
+          if (isNowSelected) {
+            newRemovals.delete(item.id);
+          } else {
+            newRemovals.add(item.id);
+          }
+        } else {
+          if (isNowSelected) {
+            newAdditions.add(item.id);
+          } else {
+            newAdditions.delete(item.id);
+          }
+        }
+      });
+
+      // Set the new exception states
+      setManualAdditions(newAdditions);
+      setManualRemovals(newRemovals);
+
+      // Sync local states
+      setSelectedRows(newSelectedOnPage);
+
+      // Also update the header checkbox state
+      setChecked(data.length > 0 && newSelectedOnPage.length === data.length);
+    },
+    [
+      data,
+      currentPage,
+      pageSize,
+      bulkSelectLimit,
+      manualAdditions,
+      manualRemovals,
+    ]
+  );
+  // --- Custom MultiSelectHeader ---
+  const MultiSelectHeader = useCallback(() => {
     return (
       <div className="flex items-center gap-2">
         <div className="p-checkbox p-component p-header-checkbox">
@@ -137,100 +260,33 @@ const MyDataTable = () => {
         </OverlayPanel>
       </div>
     );
-  };
+  }, [checked, onHandleClick, rowValue]);
 
-  useEffect(() => {
-    // Calculate the change in global selection limit
-    const change = globalSelectedData.size - (currentPage - 1) * 12;
-    const changedPages = data.slice(0, change);
-    // This will check if I previously traversed the page and the rows are selected or not.
-    const tempRows = data.filter((item) => {
-      return hasById(globalSelectedData, item);
-    });
-    // Compare arrays to set checked state
-    if (change >= 12) {
-      setChecked(true);
-      setSelectedRows(data);
-      addUniqueObjects(globalSelectedData, data);
-    } else if (change > 0) {
-      setChecked(false);
-      setSelectedRows(changedPages);
-      if (tempRows.length > 0) {
-        const oldDataRemove = findObjectDifferenceById(changedPages, tempRows);
-        setSelectedRows([
-          ...removeUniqueObjects(new Set(selectedRows), oldDataRemove),
-        ]);
+  // Calculate the total count of bulk selected rows
+  const totalSelected = (() => {
+    const totalRecords = paginationData?.total ?? Infinity;
+    const raw = bulkSelectLimit + manualAdditions.size - manualRemovals.size;
+    return Math.max(0, Math.min(raw, totalRecords));
+  })();
 
-        const newDataToAdd = findObjectDifferenceById(tempRows, changedPages);
-        setSelectedRows([
-          ...addUniqueObjects(new Set(selectedRows), newDataToAdd),
-        ]);
-      } else {
-        setSelectedRows(changedPages);
-        addUniqueObjects(globalSelectedData, changedPages);
-      }
-    } else if (change === 0) {
-      setChecked(false);
-      setSelectedRows([]);
-      // setSelectedRows([...removeUniqueObjects(new Set(selectedRows), data)]);
-    } else if (CompareJumbledArrays(changedPages, tempRows)) {
-      setSelectedRows(changedPages);
-    }
-
-    //Set checked state based on selected rows
-    if (tempRows.length === data.length) {
-      setChecked(true);
-      setSelectedRows(tempRows);
-    } else if (tempRows.length > 0 && tempRows.length < 12) {
-      setChecked(false);
-      setSelectedRows(tempRows);
-    } else if (tempRows.length === 0) {
-      setChecked(false);
-    }
-  }, [currentPage, data, globalSelectedData]);
-
-  const onSelectionChange = (e: any) => {
-    const newSelectedRows = e.value as IdentifiableObject[];
-
-    const newSelectedIds = new Set(newSelectedRows.map((obj) => obj.id));
-
-    // Iterate over the global Set and see which items (from the current page) are missing from the new selection
-    const itemsToRemove = data.filter((pageItem) => {
-      // If the item was previously selected (is in the global set)
-      // AND is NOT in the new selection array, it must be removed.
-      return (
-        hasById(globalSelectedData, pageItem) &&
-        !newSelectedIds.has(pageItem.id)
-      );
-    });
-
-    // b. Find items to ADD (Simple: everything in the new selection must be added)
-    const itemsToAdd = newSelectedRows;
-
-    // 2. Update the global Set
-    removeUniqueObjects(globalSelectedData, itemsToRemove); // Remove unselected items
-    addUniqueObjects(globalSelectedData, itemsToAdd); // Add newly selected items
-
-    // 3. Update local state and total count
-    setSelectedRows(newSelectedRows);
-    // setGlobalSelectLimit(globalSelectedData.size);
-  };
-
-  const displayCount =
-    globalSelectLimit > 0 ? globalSelectLimit : globalSelectedData.size;
+  // For paginator display
+  const start = (currentPage - 1) * pageSize + 1;
+  const end = Math.min(
+    currentPage * pageSize,
+    paginationData?.total ?? currentPage * pageSize
+  );
 
   return (
     <main className="p-4">
       {
         <span className="text-gray-600 m-2 ">
           Selected:{" "}
-          <span className="text-[#2563eb] font-bold">{displayCount}</span> rows
+          <span className="text-[#2563eb] font-bold">{totalSelected}</span> rows
         </span>
       }
       <div className="rounded-xl overflow-hidden ">
         <DataTable
           dataKey={"id"}
-          // onRowClick={(e) => handleRowClick(e)}
           className="overflow-hidden"
           value={data}
           showSelectAll={false}
@@ -248,6 +304,7 @@ const MyDataTable = () => {
             headerStyle={{ width: "2rem" }}
             header={MultiSelectHeader}
           ></Column>
+
           <Column field="title" header="TITLE"></Column>
           <Column
             className="w-fit text-nowrap"
@@ -283,10 +340,8 @@ const MyDataTable = () => {
             className="p-paginator-tailwind-custom "
             leftContent={
               <span className="mx-3">
-                Showing{" "}
-                <b className="text-black">{(currentPage - 1) * pageSize + 1}</b>
-                {" to "}
-                <b className="text-black">{currentPage * pageSize}</b> of{" "}
+                Showing <b className="text-black">{start}</b> to{" "}
+                <b className="text-black">{end}</b> of{" "}
                 <b className="text-black">{paginationData.total}</b> entries
               </span>
             }
@@ -312,7 +367,7 @@ const NavButton = (options: any, label: string) => {
             : "bg-white text-gray-700 hover:bg-gray-100"
         }
         ${label === "Previous" ? "rounded-r-none" : "rounded-l-none"}
-    `}
+      `}
       onClick={options.onClick}
       disabled={options.disabled}
     >
