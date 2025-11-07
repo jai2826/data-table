@@ -1,0 +1,97 @@
+@import "tailwindcss";
+.p-paginator-tailwind-custom {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1rem 0; /* Add some padding if needed */
+}
+
+.p-paginator-tailwind-custom .p-paginator-pages {
+  display: flex;
+  gap: 0.5rem; /* Space between buttons */
+}
+
+/* Style for ALL default page link buttons */
+.p-paginator-tailwind-custom .p-paginator-page {
+  /* Apply Tailwind styles */
+  height: 2.5rem; /* h-10 */
+  width: 2.5rem; /* w-10 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.375rem; /* rounded-md */
+  border: 1px solid #d1d5db; /* border-gray-300 */
+  background-color: white;
+  color: #374151; /* text-gray-700 */
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+/* Hover state */
+.p-paginator-tailwind-custom .p-paginator-page:hover {
+  background-color: #f3f4f6; /* hover:bg-gray-100 */
+}
+
+/* Active (blue) state - PrimeReact applies 'p-highlight' class */
+.p-paginator-tailwind-custom .p-paginator-page.p-highlight {
+  background-color: #2563eb; /* bg-blue-600 */
+  color: white;
+  border-color: #2563eb; /* border-blue-600 */
+}
+.p-datatable {
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+}
+
+/* DataTable row highlight */
+.p-datatable:has(.p-highlight) {
+  border: 1px solid #2563eb;
+  border-radius: 12px;
+}
+tr.p-highlight {
+  @apply bg-[#2563eb]/15;
+}
+
+/* Target all cells (td) within a selected row */
+.p-datatable .p-datatable-tbody > tr.p-highlight > td {
+  /* Apply the separator color to the bottom border of the cell.
+       The width and style (solid) are what define the line.
+    */
+  border-top: 1px solid #2563eb !important;
+  border-bottom: 1px solid #2563eb !important;
+}
+
+/* Optional: If you want to remove the border from the very last selected row 
+   (so the border doesn't appear below the entire table selection)
+*/
+.p-datatable .p-datatable-tbody > tr.p-highlight:last-child > td {
+  border: none !important;
+}
+
+/* Input styles */
+.p-inputtext:focus {
+  @apply outline-[#2563eb] shadow-[0_0_0_2px] shadow-[#2563eb];
+}
+.p-inputtext {
+  @apply border-gray-300;
+}
+
+/* Button styles */
+.p-button {
+  @apply bg-[#2563eb]/80 text-white border-[#2563eb];
+}
+.p-button:hover {
+  @apply bg-[#2563eb]/100;
+}
+.p-button:focus {
+  @apply ring-2 ring-offset-1 ring-[#2563eb];
+}
+
+/* Checkbox styles */
+
+.p-checkbox-input:checked + .p-checkbox-box {
+  @apply bg-[#2563eb] border-[#2563eb];
+}
+.p-checkbox > .p-checkbox-box {
+  @apply border-gray-300;
+}
