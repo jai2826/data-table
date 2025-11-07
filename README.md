@@ -1,73 +1,68 @@
-# React + TypeScript + Vite
+# Advanced PrimeReact Paginated DataTable
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+This is a standalone React component that implements an advanced selection system for a paginated PrimeReact `DataTable`.
 
-Currently, two official plugins are available:
+Its primary purpose is to manage a complex selection state that persists across paginated data, allowing for both manual row-by-row selection and "virtual" bulk selection (e.g., "Select the first 500 rows") without needing to fetch all 500 rows into memory.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+## 🚀 Key Features
 
-## React Compiler
+- **Paginated Data:** Fetches and displays data from a live API (`api.artic.edu`) one page at a time.
+- **Virtual Bulk Selection:** Allows the user to select the "first N" items (e.g., 500) from the _entire_ dataset by typing a number.
+- **Persistent Manual Selection:** Remembers individual row selections even when the user paginates to a new page and back.
+- **Hybrid Selection Model:** This is the core feature. A user can "Select 500" items, then navigate to page 3, uncheck an item, and navigate to page 50, check an item. The component will correctly calculate the total (e.g., 500 - 1 + 1 = 500).
+- **Accurate Total Count:** The "Selected" count always reflects the true number of items selected based on the bulk rule and any manual exceptions.
+- **Custom UI:** Includes a custom header for the selection column and a custom-template paginator.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## 🧠 How It Works: The "Exception List" Model
 
-## Expanding the ESLint configuration
+The component's logic is _not_ based on storing a single, massive array of selected items. Instead, it uses three "pillars" of state to derive the selection:
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+1.  **`bulkSelectLimit` (The Rule):** A number that defines the "Select first N" rule. (e.g., `500`)
+2.  **`manualAdditions` (Exception List 1):** A `Set` of item IDs that the user manually checked, which are _outside_ the bulk limit (e.g., item #510, #525).
+3.  **`manualRemovals` (Exception List 2):** A `Set` of item IDs that the user manually _unchecked_, which were _inside_ the bulk limit (e.g., item #32, #101).
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+The final "Total Selected" count is always a calculation, not a state:
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+`Total Selected = bulkSelectLimit + manualAdditions.size - manualRemovals.size`
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+All event handlers (`onSelectionChange`, `onHandleClick`, etc.) and the `useEffect` hook are designed to correctly add or remove IDs from these two "exception" lists.
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+## 🛠️ Tech Stack
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+- **React** (with Hooks)
+- **TypeScript**
+- **PrimeReact** (for `DataTable`, `Column`, `Paginator`, `Button`, etc.)
+- **Axios** (for data fetching)
+- **Lucide-react** (for icons)
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+## ⚙️ How to Use
+
+1.  **Install dependencies:**
+
+    ```bash
+    npm install react primereact primeicons axios lucide-react
+    ```
+
+2.  **Add CSS:**
+    This component imports a custom stylesheet. Make sure `../stylesheets/DataTable.css` and the `cn` utility (`../lib/cn`) are available at the correct paths.
+
+3.  **Import and use the component:**
+
+    ```jsx
+    import MyDataTable from "./MyDataTable";
+
+    function App() {
+      return (
+        <div>
+          <h1>My Artworks</h1>
+          <MyDataTable />
+        </div>
+      );
+    }
+    ```
+
+    ## 🚀 Live Demo
+
+You can find a live, deployed version of this component here:
+
+**[https://meek-stardust-63febc.netlify.app/](https://meek-stardust-63febc.netlify.app/)**
